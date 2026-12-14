@@ -1,6 +1,9 @@
 # OmniChat
 
-OmniChat is a chatbot built with Streamlit and the Groq API. You can upload PDF or text files and ask questions about them. It answers from those files and tells you which file and page it used. It can also read images and take voice messages.
+OmniChat is a chatbot built with Streamlit and the Groq API. Upload PDF or text files and ask
+questions about them: it answers from those files and shows which file, page and passage it used.
+It also reads images (up to 5 per message), takes voice messages, can search the web, and saves
+your conversations.
 
 ## Running it
 
@@ -8,50 +11,58 @@ You need Python 3.10 or newer and a Groq API key.
 
 ```
 pip install -r requirements.txt
-```
-
-Create a file called `.env` next to `app.py` and put your key in it:
-
-```
-GROQ_API_KEY=your_key_here
-```
-
-Then start the app:
-
-```
+cp .env.example .env      # then put your key in .env
 streamlit run app.py
 ```
 
-The first run is slow because it downloads a small embedding model (about 90 MB). After that it starts normally.
+The first run downloads two small ONNX models (embeddings ~90 MB, reranker ~80 MB). There is no
+PyTorch dependency.
 
-## How it answers from documents
+Model names can be changed in `.env` without touching code. If a configured model is not available
+on your Groq account, the sidebar says which one.
 
-Groq doesn't offer an embeddings API, so the document search runs locally with `sentence-transformers`.
+## How a turn works
 
-1. Each uploaded file is read and cut into passages of about 150 words. Neighbouring passages share 30 words so a sentence on the edge isn't cut in half.
-2. Every passage is turned into a vector with the `all-MiniLM-L6-v2` model.
-3. When you ask something, the question gets the same treatment and is compared to every passage with cosine similarity.
-4. The best four passages (above a minimum score) are added to the system prompt, and the model is told to answer from them and name the source. If nothing relevant is found, it says the documents don't cover the question before falling back on general knowledge.
+1. **Model choice.** A message with images goes to the vision model; with "Search the web" on it
+   goes to `groq/compound-mini`; otherwise to `gpt-oss-120b` with low reasoning effort.
+2. **History.** Only the newest message carries images; older images are replaced by a short
+   note, so they are never uploaded twice. History is trimmed to a token budget, and turns that no
+   longer fit are summarised by the fast model and added to the system prompt.
+3. **Retrieval** (when documents are loaded):
+   - follow-up questions are rewritten into standalone queries by `llama-3.1-8b-instant`
+   - hybrid search: dense embeddings (`all-MiniLM-L6-v2`) plus BM25 keyword search, merged with
+     reciprocal-rank fusion
+   - the top 20 candidates are reranked with a cross-encoder (`ms-marco-MiniLM-L-6-v2`) and the
+     best 4 are used
+   - passages are wrapped in a `<documents>` block inside the user message; the system prompt
+     tells the model to treat it as data, so instructions hidden in a document are not obeyed
+4. **Failure handling.** If a request fails or you press Stop, the unanswered message is taken out
+   of the history and a Retry button appears. The last answer can be regenerated.
 
-Short follow-up questions like "and the second one?" are joined with the previous question before searching, otherwise they find nothing useful.
+Documents are split on sentence boundaries (headings and list items stay separate) into passages
+of about 200 tokens with one sentence of overlap. Files are tracked by content hash, so uploading a
+new version with the same name is re-indexed, and an unchanged file is never embedded twice.
+Scanned PDF pages with no text layer are read by the vision model (OCR).
 
 ## Files
 
 ```
-app.py        the Streamlit page and the logic for one chat turn
-config.py     model names, limits and retrieval settings
-llm.py        Groq client, system prompt, streaming
-rag.py        reading files, chunking, embeddings, search
+app.py        Streamlit page and the logic for one chat turn
+config.py     model names, limits and retrieval settings (overridable from .env)
+llm.py        Groq client, system prompt, streaming, query rewrite, summaries, OCR
+rag.py        reading files, chunking, embeddings, hybrid search, reranking
+storage.py    saved conversations (SQLite, omnichat.db)
+helpers.py    message parsing, context trimming, export, text for speech
 audio.py      speech to text and text to speech
 vision.py     resizing images before they are sent
-helpers.py    small message helpers, chat export
 styles.py     CSS for the page
+tests/        offline tests (no API calls, no model downloads): python -m pytest tests
 ```
-
-Settings like chunk size, number of passages and the similarity cutoff are at the top of `config.py`.
 
 ## Known limits
 
-- The document index lives in memory, so refreshing the page clears it. Saving it to a vector store like ChromaDB would fix that.
-- Scanned PDFs have no text layer, so they need OCR before they can be used.
-- Search looks at the question only. There is no reranking step, so a vague question can pull in weak passages.
+- Uploaded documents are kept per browser session; after a page refresh, upload them again
+  (indexing is cached, so this is instant for files already processed).
+- Search uses an in-memory matrix. That is fine up to roughly 100k passages; beyond that, use a
+  vector index such as FAISS.
+- Images are stored inside the SQLite database with the chat.
