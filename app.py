@@ -198,14 +198,14 @@ def render_sidebar():
         styles.sidebar_section("Assistant")
         st.selectbox("Response style", list(config.ASSISTANT_STYLES), key="style")
         st.toggle("Search the web", key="web_search",
-                  help=f"Answers use {config.WEB_MODEL}, which can look things up online.")
+                  help="Answers can look things up online (Groq browser search).")
         st.toggle("Read replies aloud", key="speak_replies")
 
         if not config.GROQ_API_KEY:
             st.error("GROQ_API_KEY is not set. Add it to a .env file next to app.py and restart.")
         else:
             available = models_on_account()
-            wanted = {config.CHAT_MODEL, config.FAST_MODEL, config.VISION_MODEL, config.WEB_MODEL}
+            wanted = {config.CHAT_MODEL, config.FAST_MODEL, config.VISION_MODEL}
             missing = sorted(wanted - available) if available else []
             if missing:
                 st.warning("Not available on your Groq account: " + ", ".join(missing)
@@ -467,12 +467,8 @@ def run_assistant() -> None:
     last = st.session_state.messages[-1]
     text, images = split_content(last["content"])
 
-    if images:
-        model = config.VISION_MODEL
-    elif st.session_state.web_search:
-        model = config.WEB_MODEL
-    else:
-        model = config.CHAT_MODEL
+    model = config.VISION_MODEL if images else config.CHAT_MODEL
+    web_search = st.session_state.web_search and not images and llm.is_reasoning_model(model)
 
     hits = retrieve_for(text)
     history, dropped = prepare_history(st.session_state.messages)
@@ -492,7 +488,7 @@ def run_assistant() -> None:
     reply = ""
     try:
         with st.chat_message("assistant"):
-            reply = st.write_stream(llm.stream_reply(model, api_messages))
+            reply = st.write_stream(llm.stream_reply(model, api_messages, web_search))
             render_sources(sources)
     except groq.AuthenticationError:
         fail_turn("The Groq API key is missing or invalid. Set GROQ_API_KEY in .env and restart.")
@@ -552,8 +548,10 @@ def main() -> None:
 
     render_sidebar()
 
-    active_model = config.WEB_MODEL if st.session_state.web_search else config.CHAT_MODEL
-    styles.render_header(active_model.split("/")[-1], len(st.session_state.docs))
+    label = config.CHAT_MODEL.split("/")[-1]
+    if st.session_state.web_search:
+        label += " + web search"
+    styles.render_header(label, len(st.session_state.docs))
 
     # Read input first so the empty state never flashes above a new conversation.
     user_text, images = read_input()

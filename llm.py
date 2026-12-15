@@ -22,15 +22,45 @@ def is_reasoning_model(model: str) -> bool:
     return "gpt-oss" in model
 
 
-def model_params(model: str) -> dict:
+def model_params(model: str, max_tokens: int = config.MAX_COMPLETION_TOKENS,
+                 temperature: float = config.TEMPERATURE) -> dict:
     """Per-model request options. Reasoning settings are only valid on gpt-oss models."""
-    params = {"max_completion_tokens": config.MAX_COMPLETION_TOKENS}
+    params = {"max_completion_tokens": max_tokens, "temperature": temperature}
     if is_reasoning_model(model):
         params["reasoning_effort"] = config.REASONING_EFFORT
         params["include_reasoning"] = False
-    if not model.startswith("groq/compound"):
-        params["temperature"] = config.TEMPERATURE
+        # reasoning tokens count against the limit, so leave room for them
+        params["max_completion_tokens"] = max_tokens + 1024
+    elif model.startswith("qwen/"):
+        params["reasoning_effort"] = "none"   # Qwen 3.x: instruct mode, answer without thinking
     return params
+
+
+def strip_thinking(pieces: Iterator[str]) -> Iterator[str]:
+    """Drop any <think>...</think> block from a streamed reply (safety net for Qwen models)."""
+    buffer, inside = "", False
+    for piece in pieces:
+        buffer += piece
+        while True:
+            if inside:
+                end = buffer.find("</think>")
+                if end == -1:
+                    buffer = buffer[-8:]          # keep a tail in case the tag is split
+                    break
+                buffer, inside = buffer[end + len("</think>"):].lstrip(), False
+            else:
+                start = buffer.find("<think>")
+                if start == -1:
+                    safe = len(buffer) - 7        # hold back a possible partial "<think>"
+                    if safe > 0:
+                        yield buffer[:safe]
+                        buffer = buffer[safe:]
+                    break
+                if start:
+                    yield buffer[:start]
+                buffer, inside = buffer[start + len("<think>"):], True
+    if buffer and not inside:
+        yield buffer
 
 
 def available_models() -> set:
@@ -69,18 +99,30 @@ def build_system_prompt(style: str, timezone: str = config.DEFAULT_TIMEZONE,
     return "\n\n".join(parts)
 
 
-def stream_reply(model: str, messages: list) -> Iterator[str]:
-    """Yield the reply in pieces as Groq produces it."""
-    log.info("Request: model=%s messages=%d", model, len(messages))
+def stream_reply(model: str, messages: list, web_search: bool = False) -> Iterator[str]:
+    """Yield the reply in pieces as Groq produces it.
+
+    With web_search, the gpt-oss model runs Groq's built-in browser_search tool on Groq's
+    servers. That request is made without streaming and the finished answer is yielded.
+    """
+    log.info("Request: model=%s messages=%d web_search=%s", model, len(messages), web_search)
+    if web_search:
+        response = client.chat.completions.create(
+            model=model, messages=messages, tools=[{"type": "browser_search"}],
+            tool_choice="auto", **model_params(model),
+        )
+        yield response.choices[0].message.content or ""
+        return
     stream = client.chat.completions.create(
         model=model, messages=messages, stream=True, **model_params(model)
     )
-    for chunk in stream:
-        if not chunk.choices:
-            continue
-        delta = chunk.choices[0].delta.content
-        if delta:
-            yield delta
+
+    def pieces():
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+
+    yield from strip_thinking(pieces())
 
 
 def complete(prompt: str, system: str = "", max_tokens: int = 300) -> str:
@@ -88,8 +130,8 @@ def complete(prompt: str, system: str = "", max_tokens: int = 300) -> str:
     messages = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
     response = client.chat.completions.create(
-        model=config.FAST_MODEL, messages=messages, temperature=0,
-        max_completion_tokens=max_tokens,
+        model=config.FAST_MODEL, messages=messages,
+        **model_params(config.FAST_MODEL, max_tokens=max_tokens, temperature=0),
     )
     return (response.choices[0].message.content or "").strip()
 
@@ -141,7 +183,6 @@ def ocr_image(data_url: str) -> str:
                 {"type": "image_url", "image_url": {"url": data_url}},
             ],
         }],
-        temperature=0,
-        max_completion_tokens=2000,
+        **model_params(config.VISION_MODEL, max_tokens=2000, temperature=0),
     )
-    return (response.choices[0].message.content or "").strip()
+    return "".join(strip_thinking(iter([response.choices[0].message.content or ""]))).strip()

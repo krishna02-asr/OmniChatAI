@@ -21,9 +21,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL") or None   # only for proxies / local testing
 
 CHAT_MODEL = os.environ.get("CHAT_MODEL", "openai/gpt-oss-120b")          # main answers
-FAST_MODEL = os.environ.get("FAST_MODEL", "llama-3.1-8b-instant")         # query rewrite, summaries
-VISION_MODEL = os.environ.get("VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
-WEB_MODEL = os.environ.get("WEB_MODEL", "groq/compound-mini")             # built-in web search
+FAST_MODEL = os.environ.get("FAST_MODEL", "openai/gpt-oss-20b")           # query rewrite, summaries
+VISION_MODEL = os.environ.get("VISION_MODEL", "qwen/qwen3.8-27b")         # images and OCR
+# Web search uses CHAT_MODEL with Groq's built-in browser_search tool (gpt-oss models only).
 STT_MODEL = os.environ.get("STT_MODEL", "whisper-large-v3-turbo")         # speech to text
 TTS_MODEL = os.environ.get("TTS_MODEL", "canopylabs/orpheus-v1-english")  # text to speech
 TTS_VOICE = os.environ.get("TTS_VOICE", "troy")
@@ -34,8 +34,8 @@ TEMPERATURE = 0.4
 
 # --- Conversation limits -----------------------------------------------------
 CONTEXT_TOKEN_BUDGET = 12_000        # history tokens sent per request (older turns are summarised)
-IMAGE_TOKEN_COST = 1_100             # rough token cost of one image in the budget
-MAX_IMAGES = 5                       # Groq accepts up to 5 images per request
+IMAGE_TOKEN_COST = 2_048             # Groq bills each image as 2,048 input tokens
+MAX_IMAGES = 3                       # qwen3.8-27b accepts up to 3 images per request
 MAX_IMAGE_BYTES = 19 * 1024 * 1024   # Groq's request size limit for images
 MAX_TTS_CHARS = 900                  # longest reply that is read aloud
 RECENT_CHATS_SHOWN = 15
