@@ -56,6 +56,7 @@ class Hit:
     chunk: Chunk
     score: float          # reranker score (higher is better)
     dense: float = 0.0    # cosine similarity, shown in the UI
+    mode: str = "search"  # "search" (matched the question) or "overview" (document read in order)
 
 
 # ------------------------------------------------------------------
@@ -280,6 +281,73 @@ def retrieve(query: str, corpus: Optional[Corpus], top_k: int = config.RAG_TOP_K
 
     return [Hit(chunk=corpus.chunks[i], score=float(s), dense=float(dense[i]))
             for i, s in ranked[:top_k]]
+
+
+_OVERVIEW_REQUEST = re.compile(
+    r"\b(summar\w*|overview|outline|gist|tl;?dr|key (?:points|details|takeaways)|main points|"
+    r"highlights|what(?:'s| is| are)? (?:in|inside|on|written in|this|the|my)\b|"
+    r"tell me about|walk me through|go through|explain (?:this|the|my)|describe (?:this|the|my)|"
+    r"review (?:this|the|my)|analy[sz]e (?:this|the|my)|read (?:this|the|my))",
+    re.IGNORECASE,
+)
+
+
+def wants_overview(question: str) -> bool:
+    """True for questions about a whole document ("summarise", "what is in my resume")."""
+    return bool(_OVERVIEW_REQUEST.search(question or ""))
+
+
+def corpus_tokens(corpus: Optional[Corpus]) -> int:
+    return sum(tokens_in(c.text) for c in corpus.chunks) if corpus else 0
+
+
+def overview(corpus: Optional[Corpus], budget: int = config.RAG_OVERVIEW_TOKENS) -> list:
+    """Passages in reading order, shared fairly across documents, up to `budget` tokens.
+
+    Used when the question is about a document as a whole, where similarity search finds
+    no single matching passage.
+    """
+    if corpus is None:
+        return []
+    by_source = {}
+    for position, chunk in enumerate(corpus.chunks):
+        by_source.setdefault(chunk.source, []).append((position, chunk))
+
+    picked, used, depth = [], 0, 0
+    while used < budget and any(depth < len(items) for items in by_source.values()):
+        for items in by_source.values():          # round-robin: every document gets a share
+            if depth < len(items):
+                position, chunk = items[depth]
+                cost = tokens_in(chunk.text)
+                if picked and used + cost > budget:
+                    continue
+                picked.append((position, chunk))
+                used += cost
+        depth += 1
+    picked.sort(key=lambda item: item[0])          # back into reading order
+    return [Hit(chunk=chunk, score=0.0, mode="overview") for _, chunk in picked]
+
+
+def retrieve_or_overview(query: str, corpus: Optional[Corpus], question: str = "",
+                         top_k: int = config.RAG_TOP_K) -> list:
+    """Pick what the model gets to read for this question.
+
+    - Small documents (up to RAG_OVERVIEW_TOKENS in total) are sent whole, so any question
+      about them can be answered.
+    - Whole-document questions ("summarise", "what is in this file") get an overview.
+    - Everything else gets hybrid search; if search finds nothing, an overview is sent so the
+      model never answers as if no document were loaded.
+
+    `query` is the (possibly rewritten) search query; `question` is the user's own words,
+    used to recognise whole-document requests.
+    """
+    if corpus is None:
+        return []
+    if corpus_tokens(corpus) <= config.RAG_OVERVIEW_TOKENS:
+        return overview(corpus)
+    if wants_overview(question or query):
+        return overview(corpus)
+    return retrieve(query, corpus, top_k=top_k) or overview(corpus)
 
 
 def format_context(hits: list) -> str:

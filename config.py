@@ -49,6 +49,8 @@ RAG_CANDIDATES = 20         # passages pulled by hybrid search before reranking
 RAG_TOP_K = 4               # passages sent to the model per question
 RAG_MIN_DENSE_SCORE = 0.20  # a passage must clear this cosine score OR match keywords
 RAG_MIN_RERANK_SCORE = -4.0 # cross-encoder logit below which a passage is dropped
+RAG_OVERVIEW_TOKENS = 3_500 # documents up to this size are sent whole; also the budget for
+                            # "summarise / what is in this file" questions on larger documents
 OCR_MIN_CHARS = 20          # PDF pages with less text than this are sent for OCR
 OCR_MAX_PAGES = 15          # cap on OCR calls per document
 DOCUMENT_TYPES = ["pdf", "txt", "md"]

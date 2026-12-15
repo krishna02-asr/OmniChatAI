@@ -78,6 +78,60 @@ section[data-testid="stSidebar"] { background: var(--mist); border-right: 1px so
 [data-testid="stChatInput"] { border-radius: 10px; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--petrol); outline-offset: 2px; }
 
+/* Composer: [+] [message box] pinned to the bottom, like modern chat apps */
+.st-key-composer { align-items: flex-end; max-width: 800px; margin: 0 auto; }
+.st-key-composer [data-testid="stChatInput"] { flex: 1 1 auto; min-width: 0; }
+.st-key-attach-menu { flex: 0 0 auto; }
+.st-key-attach-menu button {
+    width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0;
+    border-radius: 50%; border: 1px solid var(--rule); background: #fff; color: var(--ink);
+    justify-content: center; transition: border-color .15s, color .15s, background .15s;
+}
+.st-key-attach-menu button:hover, .st-key-attach-menu button[aria-expanded="true"] {
+    border-color: var(--petrol); color: var(--petrol); background: var(--tint);
+}
+.st-key-attach-menu button [data-testid="stIconMaterial"] { font-size: 1.35rem; }
+/* hide the dropdown chevron so the trigger is a clean round + */
+.st-key-attach-menu button div[aria-hidden="true"] { display: none; }
+
+/* Attachment menu panel */
+[data-testid="stPopoverBody"]:has(.st-key-attach-panel) { width: 340px; max-width: calc(100vw - 2rem); padding: 0.6rem; }
+.st-key-attach-panel { gap: 0.35rem; }
+[class*="st-key-attach-item-"] { padding-top: 0.55rem; border-top: 1px solid var(--rule); }
+.st-key-attach-item-image { padding-top: 0; border-top: none; }
+[class*="st-key-attach-item-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[class*="st-key-attach-item-"] p { margin: 0 !important; font-size: 0.92rem; line-height: 1.4; }
+[class*="st-key-attach-item-"] [data-testid="stIconMaterial"] { color: var(--petrol); vertical-align: -0.2em; }
+.attach-hint { display: block; font-size: 0.78rem; color: var(--muted); padding-left: 1.6rem; line-height: 1.35; }
+
+/* compact dropzones: a single "Browse" line instead of the large drag-and-drop box */
+.st-key-attach-panel [data-testid="stFileUploaderDropzone"] {
+    padding: 0.35rem 0.6rem; min-height: 0; border: 1px dashed var(--rule); border-radius: 8px; background: var(--mist);
+}
+.st-key-attach-panel [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--petrol); }
+.st-key-attach-panel [data-testid="stFileUploaderDropzoneInstructions"] { display: none; }
+.st-key-attach-panel [data-testid="stFileUploaderDropzone"] button { width: 100%; }
+.st-key-attach-panel [data-testid="stAudioInput"] { margin-top: 0.1rem; }
+
+/* Chips above the composer */
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; max-width: 800px; margin: 0 auto 0.3rem; }
+.chip {
+    display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%;
+    padding: 0.2rem 0.6rem 0.2rem 0.25rem; border: 1px solid var(--rule); border-radius: 999px;
+    background: #fff; font-size: 0.8rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chip-kind { background: var(--tint); color: var(--petrol); font-weight: 600; font-size: 0.68rem; padding: 0.1rem 0.4rem; border-radius: 999px; }
+.chip-meta { color: var(--muted); }
+.st-key-image-chips { max-width: 800px; margin: 0 auto 0.3rem; }
+.st-key-image-chips img { border-radius: 6px; border: 1px solid var(--rule); height: 44px; object-fit: cover; }
+.st-key-image-chips .stButton > button { width: auto; border: none; background: transparent; }
+
+@media (max-width: 640px) {
+    .st-key-attach-menu button { width: 2.4rem; height: 2.4rem; min-height: 2.4rem; }
+    .chip { font-size: 0.75rem; }
+    .block-container { padding-left: 1rem; padding-right: 1rem; }
+}
+
 /* Source citations */
 [data-testid="stExpander"] { border: 1px solid var(--rule); border-radius: 8px; background: #fff; }
 [data-testid="stExpander"] summary { font-size: 0.88rem; color: var(--muted); }
@@ -106,9 +160,9 @@ def render_header(model: str, document_count: int) -> None:
 def render_empty_state() -> None:
     st.markdown(
         '<div class="empty-state"><h2>Ask about your documents, or anything else</h2>'
-        "<p>Upload PDF or text files in the sidebar to get answers drawn from your own "
-        "material, with the source of each answer shown. You can also attach an image or "
-        "record a voice message.</p></div>",
+        "<p>Use the + button next to the message box to upload PDF or text files and get "
+        "answers drawn from your own material, with the source of each answer shown. "
+        "The same menu attaches images and records voice messages.</p></div>",
         unsafe_allow_html=True,
     )
 

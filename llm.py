@@ -43,8 +43,9 @@ def available_models() -> set:
 
 
 def build_system_prompt(style: str, timezone: str = config.DEFAULT_TIMEZONE,
-                        summary: str = "") -> str:
-    """Combine the chosen style, house rules, the user's local date and any earlier-chat summary."""
+                        summary: str = "", documents: tuple = ()) -> str:
+    """Combine the chosen style, house rules, the user's local date, the uploaded documents
+    and any earlier-chat summary."""
     try:
         tz = ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -55,6 +56,14 @@ def build_system_prompt(style: str, timezone: str = config.DEFAULT_TIMEZONE,
         config.BASE_INSTRUCTIONS,
         f"The current date and time for the user is {now} ({tz.key}). Treat this as authoritative.",
     ]
+    if documents:
+        names = ", ".join(documents)
+        parts.append(
+            f"The user has uploaded these documents to this chat: {names}. Their content is given "
+            "to you inside <documents> in the user's message, and you can read it. When the user "
+            "says 'the document', 'the file', 'the PDF' or names the kind of document (for example "
+            "'my resume'), they mean these files. Never say that you cannot see or open them."
+        )
     if summary:
         parts.append(f"Summary of the earlier part of this conversation:\n{summary}")
     return "\n\n".join(parts)
